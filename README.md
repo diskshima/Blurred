@@ -10,8 +10,8 @@
 	<a href="https://img.shields.io/badge/platform-macOS-lightgrey.svg">
  		<img src="https://img.shields.io/badge/platform-macOS-lightgrey.svg" alt="platform">
 	</a>
-	<a href="https://img.shields.io/badge/requirements-macOS Catalina+-ff69b4.svg">
- 		<img src="https://img.shields.io/badge/requirements-macOS Catalina+-ff69b4.svg" alt="systemrequirements">
+	<a href="https://img.shields.io/badge/requirements-macOS_12%2B-ff69b4.svg">
+ 		<img src="https://img.shields.io/badge/requirements-macOS_12%2B-ff69b4.svg" alt="systemrequirements">
 	</a>
 </p>
 
@@ -53,7 +53,9 @@ This project exists thanks to all the people who contribute. Thank you guys so m
 Please read [this](CONTRIBUTING.md) before you make a contribution.
 
 ## Requirements
-macOS version >= 10.15
+macOS version >= 12.0
+
+Release builds are universal binaries, so the app runs natively on both Apple Silicon (arm64) and Intel (x86_64) Macs.
 
 ## You may also like
 - [Hidden Bar](https://github.com/dwarvesf/hidden) - An ultra-light MacOS utility that helps hide menu bar icons
