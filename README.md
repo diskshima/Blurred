@@ -39,6 +39,10 @@ brew cask install blurred
 - Unzip and drag the app to the Applications folder
 - Right click and press open in context menu to open app
 
+#### Prebuilt builds
+
+CI builds a universal (arm64 + x86_64) Release app on every push and uploads it as the `Blurred-<version>-universal` artifact on the [Actions run](https://github.com/diskshima/Blurred/actions/workflows/build.yml); pushing a `v*` tag attaches the same zip to a Release. Builds run on the `macos-26` runner image with its default Xcode (26.6). They are ad-hoc signed rather than notarized, so right click and press open the first time you launch one.
+
 ## 🕹 Usage
 
 - Press the Blurred status menu bar icon

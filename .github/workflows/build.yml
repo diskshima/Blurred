@@ -1,0 +1,133 @@
+name: Build
+
+# Runner image: `macos-26` (macOS 26.7.x, Xcode 26.6 as the default toolchain in
+# actions/runner-images). The project targets macOS 12.0, so it needs an Xcode
+# that still supports that deployment target; `xcodebuild -version` in the job
+# log records the toolchain actually used.
+#
+# Team VGURA84Q2L is not available on hosted runners, so the build overrides the
+# project's Apple Development identity and signs ad-hoc instead.
+
+on:
+  push:
+    branches:
+      - '**'
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  XCODE_PROJECT: Blurred.xcodeproj
+  SCHEME: Blurred
+  APP: Blurred
+  DERIVED_DATA: ${{ github.workspace }}/build/DerivedData
+
+jobs:
+  build:
+    name: Build universal Release app
+    runs-on: macos-26
+    outputs:
+      version: ${{ steps.package.outputs.version }}
+      zip: ${{ steps.package.outputs.zip }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      - name: Show toolchain
+        run: |
+          sw_vers
+          xcodebuild -version
+          xcode-select -p
+
+      - name: Build Release
+        run: |
+          set -o pipefail
+          mkdir -p "$DERIVED_DATA"
+          xcodebuild build \
+            -project "$XCODE_PROJECT" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -derivedDataPath "$DERIVED_DATA" \
+            ARCHS="arm64 x86_64" \
+            ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY=- \
+            DEVELOPMENT_TEAM= \
+            | tee "$DERIVED_DATA/build.log"
+
+      - name: Verify universal binaries
+        run: |
+          APP_DIR="$DERIVED_DATA/Build/Products/Release/$APP.app"
+          APP_BIN="$APP_DIR/Contents/MacOS/$APP"
+          LAUNCHER_BIN="$APP_DIR/Contents/Library/LoginItems/${APP}Launcher.app/Contents/MacOS/${APP}Launcher"
+          for BIN in "$APP_BIN" "$LAUNCHER_BIN"; do
+            test -f "$BIN" || { echo "::error::missing $BIN"; exit 1; }
+            echo "== $BIN"
+            lipo -info "$BIN"
+            file "$BIN"
+            ARCHS=$(lipo -archs "$BIN")
+            echo "slices: $ARCHS"
+            for ARCH in arm64 x86_64; do
+              case " $ARCHS " in
+                *" $ARCH "*) ;;
+                *)
+                  echo "::error::$BIN is missing the $ARCH slice"
+                  exit 1
+                  ;;
+              esac
+            done
+          done
+
+      - name: Package zip
+        id: package
+        run: |
+          APP_DIR="$DERIVED_DATA/Build/Products/Release/$APP.app"
+          VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP_DIR/Contents/Info.plist")
+          BUILD=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP_DIR/Contents/Info.plist")
+          ZIP="${APP}-${VERSION}-universal.zip"
+          echo "Version $VERSION (build $BUILD)"
+          # ditto keeps bundle metadata and code signatures intact; `zip` can strip them.
+          ditto -c -k --sequesterRsrc --keepParent "$APP_DIR" "$ZIP"
+          ls -l "$ZIP"
+          shasum -a 256 "$ZIP"
+          {
+            echo "version=$VERSION"
+            echo "zip=$ZIP"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.APP }}-${{ steps.package.outputs.version }}-universal
+          path: ${{ steps.package.outputs.zip }}
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    name: Attach zip to release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download artifact
+        uses: actions/download-artifact@v7
+        with:
+          name: ${{ env.APP }}-${{ needs.build.outputs.version }}-universal
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          ZIP: ${{ needs.build.outputs.zip }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ZIP" --clobber
+          else
+            gh release create "$TAG" "$ZIP" --title "$TAG" --generate-notes
+          fi
